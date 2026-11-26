@@ -823,11 +823,26 @@ class BiliLiveNoticePlugin(Star):
     def _get_admin_origin(self) -> str:
         return self._admin_origin
 
+    def _get_configured_admins(self) -> List[str]:
+        """读取 AstrBot 主配置里真实配置的管理员 ID
+
+        默认配置里有一个占位值 ``astrbot``，它不是真实的用户 ID，
+        这里要排除掉，否则会误判成「已配置管理员」。
+        """
+        try:
+            cfg = self.context.get_config()
+            admins = cfg.get("admins_id", []) or []
+            if isinstance(admins, str):
+                admins = [admins]
+            return [str(a) for a in admins if a and str(a) != "astrbot"]
+        except Exception:
+            return []
+
     def _is_authorized_admin(self, event: AstrMessageEvent) -> bool:
         """判断发送者是否为管理员
 
-        优先用 AstrBot 的 admins_id 判定（waking 阶段会写好 event.role）；
-        若 AstrBot 未配置管理员，则退化为「首个私聊过的用户」。
+        1. AstrBot 配置了 admins_id 时，严格以它为准（waking 阶段会写好 event.role）；
+        2. 未配置 admins_id 时，退化为「首个使用该命令的用户即为管理员」。
         """
         try:
             if event.is_admin():
@@ -835,8 +850,12 @@ class BiliLiveNoticePlugin(Star):
         except Exception:
             pass
 
+        # 已配置管理员名单：非名单内用户一律拒绝，不能再退化到「首个使用者」
+        if self._get_configured_admins():
+            return False
+
         if not self._admin_origin:
-            return True  # 尚未记录管理员，首个使用者即为管理员
+            return True  # 未配置管理员，首个使用者即为管理员
 
         return event.unified_msg_origin == self._admin_origin
 
