@@ -1,6 +1,6 @@
 {
   "check_interval": {
-    "description": "监控检查间隔（秒）",
+    "description": "B站监控检查间隔（秒）",
     "type": "int",
     "hint": "设置监控UP主直播状态的检查间隔，建议30-300秒",
     "default": 60
@@ -8,7 +8,7 @@
   "max_monitors": {
     "description": "最大监控UP主数量（每个会话）",
     "type": "int",
-    "hint": "限制每个会话同时监控的UP主数量，避免API请求过于频繁",
+    "hint": "限制每个会话同时监控的UP主数量，避免API请求过于频繁。B站和YouTube共用此上限。",
     "default": 50
   },
   "enable_notifications": {
@@ -40,5 +40,41 @@
     "type": "string",
     "hint": "支持占位符: {uname} UP主名称, {title} 直播标题, {room_id} 直播间号。",
     "default": "⚫ {uname} 已结束直播"
+  },
+  "youtube_enabled": {
+    "description": "启用YouTube监控",
+    "type": "bool",
+    "hint": "开启后可使用 /添加youtube 等命令订阅YouTube频道。服务器需能访问 YouTube，否则请配置 youtube_proxy。",
+    "default": false
+  },
+  "youtube_check_interval": {
+    "description": "YouTube检查间隔（秒）",
+    "type": "int",
+    "hint": "YouTube 页面请求较重且容易被风控，建议不低于 120 秒。",
+    "default": 180
+  },
+  "youtube_api_key": {
+    "description": "YouTube Data API Key（可选）",
+    "type": "string",
+    "hint": "填写后优先使用官方 API 查询直播状态，更稳定；留空则解析频道页面。注意 API 每次查询消耗 100 配额单位。",
+    "default": ""
+  },
+  "youtube_proxy": {
+    "description": "YouTube 代理（可选）",
+    "type": "string",
+    "hint": "形如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080。服务器在墙内时必须配置。",
+    "default": ""
+  },
+  "youtube_live_notify_template": {
+    "description": "YouTube开播通知模板",
+    "type": "string",
+    "hint": "支持占位符: {uname} 频道名, {title} 直播标题, {url} 直播间链接。缩略图会自动附带。",
+    "default": "🔴 {uname} 在YouTube开播啦！\n📺 直播标题: {title}\n🔗 直播间: {url}"
+  },
+  "youtube_end_notify_template": {
+    "description": "YouTube关播通知模板",
+    "type": "string",
+    "hint": "支持占位符: {uname} 频道名, {url} 频道链接。",
+    "default": "⚫ {uname} 的YouTube直播已结束"
   }
 }

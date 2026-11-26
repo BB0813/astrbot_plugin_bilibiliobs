@@ -1,6 +1,6 @@
-# B站UP主开播监测插件
+# B站/YouTube 开播监测插件
 
-一个用于监测指定B站UP主开播状态的AstrBot插件。当监控的UP主开始直播时，插件会自动发送通知。
+一个用于监测 B站UP主 / YouTube 频道开播状态的 AstrBot 插件。当监控的主播开始直播时，插件会自动发送通知。
 
 ## 功能特性
 
@@ -13,6 +13,7 @@
 - 🔔 **关播通知**: 支持UP主结束直播时的通知（可选）
 - 📝 **自定义模板**: 支持自定义开播/关播通知文字内容
 - 🍪 **Cookie支持**: 可配置B站Cookie获得更高API限额
+- 🎬 **YouTube 监控**: 支持按频道订阅 YouTube 直播（v1.3.0+，可选用官方 API 或页面解析）
 - 🔐 **扫码登录**: 支持管理员私聊Bot扫码登录，自动更新Cookie（v1.2.0+）
 - 🔔 **失效通知**: Cookie失效时自动通知管理员
 - 🛠️ **便捷管理**: 简单的命令即可添加/移除监控
@@ -116,6 +117,27 @@ bilibili登录
 5. **扫码确认**：使用B站客户端扫码登录
 6. **自动更新**：Cookie自动更新到插件配置，无需重启
 
+#### 13. YouTube 监控（v1.3.0+）
+
+> 需要先在插件配置中开启 `youtube_enabled`；若服务器无法访问 YouTube，还需设置 `youtube_proxy`。
+
+```
+/添加youtube <频道> [at_all]     # 添加频道监控，支持 @handle / UC开头的频道ID / 完整链接
+/移除youtube <频道>              # 移除频道监控
+/youtube列表                     # 查看当前会话的 YouTube 订阅
+/检查youtube <频道>              # 手动检查某频道是否在直播
+```
+
+示例：
+
+```
+/添加youtube @MrBeast
+/添加youtube UCX6OQ3DkcsbYNE6H8uQQuVA at_all
+/添加youtube https://www.youtube.com/@LinusTechTips
+```
+
+YouTube 与 B站订阅互相独立，但共用 `max_monitors` 上限和通知开关。
+
 ### 配置项
 
 可在插件配置中设置以下选项：
@@ -129,6 +151,12 @@ bilibili登录
 | `bilibili_cookie` | string | "" | B站Cookie（可选，提高API限额） |
 | `live_notify_template` | string | (见默认) | 开播通知模板 |
 | `end_notify_template` | string | (见默认) | 关播通知模板 |
+| `youtube_enabled` | bool | false | 是否启用 YouTube 监控 |
+| `youtube_check_interval` | int | 180 | YouTube 检查间隔（秒，建议 ≥120） |
+| `youtube_api_key` | string | "" | YouTube Data API Key（可选，留空则解析页面） |
+| `youtube_proxy` | string | "" | 访问 YouTube 的代理，如 `http://127.0.0.1:7890` |
+| `youtube_live_notify_template` | string | (见默认) | YouTube 开播通知模板 |
+| `youtube_end_notify_template` | string | (见默认) | YouTube 关播通知模板 |
 
 #### 通知模板占位符
 
@@ -137,6 +165,8 @@ bilibili登录
 - `{room_id}` - 直播间号
 
 封面图会自动附带，无需在模板中手动添加。
+
+YouTube 模板使用 `{uname}`、`{title}`、`{url}` 占位符，缩略图会自动附带。
 
 ### Docker部署说明
 
@@ -150,12 +180,21 @@ bilibili登录
 
 ## 工作原理
 
+### B站
+
 1. **API调用**: 使用B站官方API `https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids` 获取直播状态
 2. **状态监控**: 后台任务定期检查所有监控UP主的直播状态
 3. **变化检测**: 对比当前状态与缓存状态，检测开播/关播事件
 4. **通知发送**: 检测到开播/关播时发送通知消息（含封面图）
 5. **限流处理**: 检测到 429 限流后动态扩大发起间隔，并对单UID错误进行退避与跳过
 6. **会话隔离**: 每个群/会话独立管理订阅列表和通知
+7. **状态持久化**: 直播状态缓存随每轮检查落盘，重启后不会重复推送已在直播的主播
+
+### YouTube
+
+1. **检测方式**: 配置了 `youtube_api_key` 时优先调用 YouTube Data API v3（`search.list?eventType=live`），否则解析频道页 `ytInitialPlayerResponse`
+2. **判定依据**: `videoDetails.isLive` / `liveBroadcastDetails.isLiveNow` / 存在 HLS 播放列表；已结束的直播回放（`isLiveContent=true`）不会被误判为直播中
+3. **失败处理**: 请求失败（超时、429、5xx、地区同意页）返回「无法判断」，保留原缓存并退避，不会误报下播
 
 ## 升级说明
 
@@ -163,11 +202,13 @@ bilibili登录
 
 从 v1.1.0 升级到 v1.2.2 时，订阅数据会自动从旧位置迁移到 `data/plugin_data/bili_live_notice/`，Cookie 也会改用 AstrBot 官方配置接口保存，无需手动操作。
 
+v1.3.0 起新增 YouTube 监控，默认关闭；B站订阅与配置完全兼容，无需迁移。
+
 详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 版本信息
 
-- **版本**: 1.2.2
+- **版本**: 1.3.0
 - **作者**: BB0813
 - **仓库**: https://github.com/BB0813/astrbot_plugin_bilibiliobs
 

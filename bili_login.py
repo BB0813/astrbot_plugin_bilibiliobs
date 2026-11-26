@@ -1,18 +1,33 @@
 """B站Cookie扫码登录模块"""
 import asyncio
 import aiohttp
-import hashlib
-import json
 import os
 import tempfile
 import time
 import qrcode
-from typing import Dict, Optional, Any
+from typing import Dict, Optional
 from astrbot.api.event import AstrMessageEvent
 from astrbot.api.message_components import Image, Plain
 from astrbot.api import logger
 
+try:  # MessageChain 是 context.send_message 要求的参数类型
+    from astrbot.api.event import MessageChain
+except Exception:  # pragma: no cover - 兼容极旧版本
+    from astrbot.core.message.message_event_result import MessageChain
+
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+LOGIN_COMMANDS = ("更新cookie", "更新b站cookie", "b站登录", "bilibili登录")
+
+
+def _text_chain(text: str) -> MessageChain:
+    """把纯文本包装成 MessageChain
+
+    context.send_message() 只接受 MessageChain，直接传 str 会在适配器里
+    访问 `.chain` 时抛异常，导致主动消息（Cookie 失效通知、登录结果）发不出去。
+    """
+    return MessageChain().message(text)
+
 
 
 class BilibiliLoginManager:
@@ -23,18 +38,27 @@ class BilibiliLoginManager:
     NAV_URL = "https://api.bilibili.com/x/web-interface/nav"
     QR_CODE_TTL_SECONDS = 180
 
-    def __init__(self, context, config_save_callback):
+    def __init__(self, context, config_save_callback, admin_id: Optional[str] = None):
         """初始化登录管理器
 
         Args:
             context: AstrBot Context 对象
             config_save_callback: 保存配置的回调函数，签名为 async def(cookie: str)
+            admin_id: 管理员会话（unified_msg_origin），用于发送 Cookie 失效通知
         """
         self.context = context
         self.config_save_callback = config_save_callback
         self._login_in_progress = False
         self._lock = asyncio.Lock()
-        self._admin_id = None  # 管理员ID，首次私聊时自动记录
+        self._admin_id = admin_id or None  # 管理员会话，持久化在插件配置里
+
+    def set_admin_id(self, admin_id: Optional[str]) -> None:
+        """设置管理员会话标识"""
+        self._admin_id = admin_id or None
+
+    @property
+    def admin_id(self) -> Optional[str]:
+        return self._admin_id
 
     async def validate_cookie(self, cookie: str) -> Optional[bool]:
         """验证Cookie是否有效
@@ -88,16 +112,22 @@ class BilibiliLoginManager:
             return False
 
         message_text = (event.message_str or "").strip()
-        if message_text.lower() not in ["更新cookie", "更新b站cookie", "b站登录", "bilibili登录"]:
+        if message_text.lower() not in LOGIN_COMMANDS:
             return False
 
-        # 记录管理员ID
+        # 记录管理员会话
         if not self._admin_id:
             self._admin_id = event.unified_msg_origin
             logger.info(f"已记录管理员ID: {self._admin_id}")
 
         await self._start_login_flow(event)
         return True
+
+    async def start_login_flow(self, event: AstrMessageEvent, admin_origin: Optional[str] = None):
+        """对外暴露的扫码登录入口（由插件命令调用）"""
+        if admin_origin:
+            self._admin_id = admin_origin
+        await self._start_login_flow(event)
 
     async def check_and_notify_cookie_invalid(self, cookie: str, reason: str = ""):
         """检查Cookie是否失效，如果失效则通知管理员
@@ -122,16 +152,18 @@ class BilibiliLoginManager:
                 f"或手动在插件配置中更新 bilibili_cookie"
             )
             try:
-                await self.context.send_message(self._admin_id, message)
+                await self.context.send_message(self._admin_id, _text_chain(message))
                 logger.info("已向管理员发送Cookie失效通知")
             except Exception as e:
                 logger.error(f"发送Cookie失效通知失败: {e}")
 
     def _is_private_message(self, event: AstrMessageEvent) -> bool:
         """判断是否为私聊消息"""
-        origin = event.unified_msg_origin or ""
-        # 简单判断：私聊通常不包含群标识
-        return "group" not in origin.lower() and "qq_" in origin.lower()
+        try:
+            return bool(event.is_private_chat())
+        except Exception:
+            origin = event.unified_msg_origin or ""
+            return "GroupMessage" not in origin and "group" not in origin.lower()
 
     async def _start_login_flow(self, event: AstrMessageEvent):
         """启动扫码登录流程"""
@@ -279,13 +311,13 @@ class BilibiliLoginManager:
                                     await self.config_save_callback(cookie)
                                     await self.context.send_message(
                                         unified_msg_origin,
-                                        "✅ B站扫码登录成功，Cookie已自动更新！"
+                                        _text_chain("✅ B站扫码登录成功，Cookie已自动更新！")
                                     )
                                     logger.info("B站登录成功，Cookie已更新")
                                 else:
                                     await self.context.send_message(
                                         unified_msg_origin,
-                                        "❌ 登录成功但未获取到有效Cookie，请手动配置"
+                                        _text_chain("❌ 登录成功但未获取到有效Cookie，请手动配置")
                                     )
                                     logger.error("登录成功但Cookie提取失败")
                                 return
@@ -294,7 +326,7 @@ class BilibiliLoginManager:
                                 # 二维码已过期
                                 await self.context.send_message(
                                     unified_msg_origin,
-                                    "⏰ 二维码已过期，请重新发起登录"
+                                    _text_chain("⏰ 二维码已过期，请重新发起登录")
                                 )
                                 logger.info("二维码已过期")
                                 return
@@ -311,7 +343,7 @@ class BilibiliLoginManager:
                 # 超时
                 await self.context.send_message(
                     unified_msg_origin,
-                    "⏰ 扫码登录超时，请重新发起"
+                    _text_chain("⏰ 扫码登录超时，请重新发起")
                 )
                 logger.info("扫码登录超时")
 
@@ -320,7 +352,7 @@ class BilibiliLoginManager:
             try:
                 await self.context.send_message(
                     unified_msg_origin,
-                    f"❌ 扫码登录失败: {e}"
+                    _text_chain(f"❌ 扫码登录失败: {e}")
                 )
             except Exception:
                 pass
