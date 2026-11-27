@@ -16,7 +16,7 @@ from .youtube_monitor import (
     channel_url as channel_url_for,
 )
 
-PLUGIN_VERSION = "1.3.0"
+PLUGIN_VERSION = "1.3.1"
 
 
 def _as_int(value, default: int) -> int:
@@ -703,7 +703,6 @@ class BiliLiveNoticePlugin(Star):
                     self.session,
                     channel,
                     proxy=self.youtube_proxy,
-                    api_key=self.youtube_api_key,
                 )
             except Exception as e:
                 logger.error(f"查询YouTube频道 {key} 失败: {e}")
@@ -1241,7 +1240,6 @@ class BiliLiveNoticePlugin(Star):
                     self.session,
                     channel,
                     proxy=self.youtube_proxy,
-                    api_key=self.youtube_api_key,
                 )
                 if current is not None:
                     self.youtube_status_cache.setdefault(origin, {})[key] = bool(

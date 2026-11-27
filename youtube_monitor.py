@@ -1,10 +1,7 @@
 """YouTube 直播状态检测模块
 
-支持两种检测方式：
-1. 页面解析（默认，无需 API Key）：请求 ``https://www.youtube.com/{channel}/live``，
-   解析页面里的 ``ytInitialPlayerResponse`` 判断是否正在直播。
-2. YouTube Data API v3（可选，配置 ``youtube_api_key`` 后优先使用）：
-   ``search.list?eventType=live`` 查询，稳定但每次调用消耗 100 配额单位。
+自动监控通过解析 ``https://www.youtube.com/{channel}/live`` 页面工作，不需要 API Key。
+手动检查可选用 YouTube Data API v3；不配置 Key 或 API 查询失败时回退到页面解析。
 
 所有网络请求都是 aiohttp 异步请求，不会阻塞事件循环；
 HTML 解析较耗时，统一放到 ``asyncio.to_thread`` 中执行。
@@ -171,8 +168,16 @@ def _parse_channel_page(html: str, final_url: str = "") -> Optional[Dict[str, st
     return {"name": name, "avatar": avatar, "channel_id": channel_id}
 
 
-def _parse_live_page(html: str) -> Dict[str, object]:
+def _parse_live_page(html: str) -> Optional[Dict[str, object]]:
     """解析直播间 / 频道页，判断是否在直播"""
+    player = _extract_json_after(html, "ytInitialPlayerResponse")
+    if not isinstance(player, dict):
+        return None
+
+    details = player.get("videoDetails")
+    if not isinstance(details, dict):
+        return None
+
     result: Dict[str, object] = {
         "is_live": False,
         "title": "",
@@ -181,13 +186,6 @@ def _parse_live_page(html: str) -> Dict[str, object]:
         "url": "",
         "author": "",
     }
-
-    player = _extract_json_after(html, "ytInitialPlayerResponse")
-    if not isinstance(player, dict):
-        # 不是直播间页面（例如被重定向回频道首页），直接判定未开播
-        return result
-
-    details = player.get("videoDetails") or {}
     streaming = player.get("streamingData") or {}
     microformat = (player.get("microformat") or {}).get("playerMicroformatRenderer") or {}
     broadcast = microformat.get("liveBroadcastDetails") or {}
@@ -228,6 +226,30 @@ def _not_live_result() -> Dict[str, object]:
         "url": "",
         "author": "",
     }
+
+
+def _is_requested_channel_page(
+    html: str, final_url: str, channel: Dict[str, str]
+) -> bool:
+    """判断重定向后的页面是否确实属于所请求的频道"""
+    page = _parse_channel_page(html, final_url)
+    if not page:
+        return False
+
+    final_path = urlparse(final_url).path.rstrip("/")
+    is_channel_path = bool(
+        re.fullmatch(r"/channel/UC[\w-]{22}|/@[\w.-]+|/(?:c|user)/[\w.-]+", final_path)
+    )
+    if not is_channel_path:
+        return False
+
+    requested_id = channel.get("channel_id")
+    page_id = page.get("channel_id")
+    if requested_id and page_id:
+        return requested_id == page_id
+
+    requested_path = channel.get("path", "").rstrip("/")
+    return bool(requested_path and requested_path == final_path)
 
 
 async def fetch_channel_info(
@@ -368,7 +390,7 @@ async def fetch_live_status(
                 logger.warning(f"YouTube 直播页请求失败: 状态码 {resp.status}")
                 return None
             if resp.status == 404:
-                return _not_live_result()
+                return None
             if resp.status != 200:
                 logger.warning(f"YouTube 直播页返回异常状态码: {resp.status}")
                 return None
@@ -385,9 +407,19 @@ async def fetch_live_status(
         return None
 
     result = await asyncio.to_thread(_parse_live_page, html)
+    final_path = urlparse(final_url).path
+    if result is None:
+        if _is_requested_channel_page(html, final_url, channel):
+            return _not_live_result()
+        logger.warning("YouTube 直播页无法解析，保留上次状态")
+        return None
 
-    # 未开播时 /live 通常会被重定向回频道页；不在 /watch 页面一律视为未开播，
-    # 避免把频道页里残留的预览播放器数据误判为直播中。
-    if "/watch" not in urlparse(final_url).path:
-        result["is_live"] = False
+    # /live 未开播时通常会重定向回频道主页。只有确认主页属于该频道，
+    # 才将其视为未开播；其他重定向或无法识别的页面都按未知处理。
+    if "/watch" not in final_path:
+        if _is_requested_channel_page(html, final_url, channel):
+            result["is_live"] = False
+        else:
+            logger.warning("YouTube 直播页跳转到无法确认的页面，保留上次状态")
+            return None
     return result

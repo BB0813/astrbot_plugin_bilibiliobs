@@ -153,7 +153,7 @@ YouTube 与 B站订阅互相独立，但共用 `max_monitors` 上限和通知开
 | `end_notify_template` | string | (见默认) | 关播通知模板 |
 | `youtube_enabled` | bool | false | 是否启用 YouTube 监控 |
 | `youtube_check_interval` | int | 180 | YouTube 检查间隔（秒，建议 ≥120） |
-| `youtube_api_key` | string | "" | YouTube Data API Key（可选，留空则解析页面） |
+| `youtube_api_key` | string | "" | YouTube Data API Key（可选，仅用于 `/检查youtube` 手动检查；自动监控不调用 Data API） |
 | `youtube_proxy` | string | "" | 访问 YouTube 的代理，如 `http://127.0.0.1:7890` |
 | `youtube_live_notify_template` | string | (见默认) | YouTube 开播通知模板 |
 | `youtube_end_notify_template` | string | (见默认) | YouTube 关播通知模板 |
@@ -192,9 +192,10 @@ YouTube 模板使用 `{uname}`、`{title}`、`{url}` 占位符，缩略图会自
 
 ### YouTube
 
-1. **检测方式**: 配置了 `youtube_api_key` 时优先调用 YouTube Data API v3（`search.list?eventType=live`），否则解析频道页 `ytInitialPlayerResponse`
+1. **自动监控**: 解析频道 `/live` 页面中的 `ytInitialPlayerResponse`，不调用 YouTube Data API；`youtube_api_key` 仅供 `/检查youtube` 手动查询使用
 2. **判定依据**: `videoDetails.isLive` / `liveBroadcastDetails.isLiveNow` / 存在 HLS 播放列表；已结束的直播回放（`isLiveContent=true`）不会被误判为直播中
-3. **失败处理**: 请求失败（超时、429、5xx、地区同意页）返回「无法判断」，保留原缓存并退避，不会误报下播
+3. **失败处理**: 请求失败、页面无法解析或跳转目标无法确认时返回「无法判断」，保留原缓存并退避，不会误报下播
+4. **API 配额**: YouTube Data API 的 `search.list` 默认每天最多调用 100 次；自动监控不使用该接口，避免按频道轮询耗尽配额
 
 ## 升级说明
 

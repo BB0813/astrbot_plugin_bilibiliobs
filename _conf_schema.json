@@ -56,7 +56,7 @@
   "youtube_api_key": {
     "description": "YouTube Data API Key（可选）",
     "type": "string",
-    "hint": "填写后优先使用官方 API 查询直播状态，更稳定；留空则解析频道页面。注意 API 每次查询消耗 100 配额单位。",
+    "hint": "仅用于 /检查youtube 手动检查；自动监控始终解析频道页面以避免耗尽 API 配额。search.list 默认每天最多 100 次调用。",
     "default": ""
   },
   "youtube_proxy": {
