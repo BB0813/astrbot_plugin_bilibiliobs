@@ -26,7 +26,12 @@ except ModuleNotFoundError:
     sys.modules["astrbot"] = astrbot_module
     sys.modules["astrbot.api"] = api_module
 
-from youtube_monitor import _is_requested_channel_page, _parse_live_page, fetch_live_status
+from youtube_monitor import (
+    _is_requested_channel_page,
+    _parse_live_page,
+    fetch_live_status,
+    is_offline_transition_confirmed,
+)
 
 
 CHANNEL_ID = "UC" + "a" * 22
@@ -59,6 +64,11 @@ class FakeSession:
 
 
 class YouTubeLivePageTests(unittest.IsolatedAsyncioTestCase):
+    def test_offline_transition_requires_confirmation_after_live(self):
+        self.assertFalse(is_offline_transition_confirmed(True, 1))
+        self.assertTrue(is_offline_transition_confirmed(True, 2))
+        self.assertTrue(is_offline_transition_confirmed(False, 1))
+
     def test_missing_player_data_is_unknown(self):
         self.assertIsNone(_parse_live_page("<html>challenge page</html>"))
 

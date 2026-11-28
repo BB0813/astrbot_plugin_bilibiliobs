@@ -18,9 +18,9 @@
     "default": true
   },
   "enable_end_notifications": {
-    "description": "是否启用关播通知",
+    "description": "是否启用B站关播通知",
     "type": "bool",
-    "hint": "开启后会在UP主结束直播时发送通知消息",
+    "hint": "开启后会在B站UP主结束直播时发送通知消息；YouTube 不发送关播通知",
     "default": true
   },
   "bilibili_cookie": {
@@ -72,9 +72,9 @@
     "default": "🔴 {uname} 在YouTube开播啦！\n📺 直播标题: {title}\n🔗 直播间: {url}"
   },
   "youtube_end_notify_template": {
-    "description": "YouTube关播通知模板",
+    "description": "YouTube关播通知模板（暂不发送关播通知，保留兼容）",
     "type": "string",
-    "hint": "支持占位符: {uname} 频道名, {url} 频道链接。",
+    "hint": "YouTube 当前仅发送开播通知，此模板暂不使用。",
     "default": "⚫ {uname} 的YouTube直播已结束"
   }
 }

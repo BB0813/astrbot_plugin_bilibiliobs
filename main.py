@@ -14,9 +14,10 @@ from .youtube_monitor import (
     parse_channel_query,
     channel_key,
     channel_url as channel_url_for,
+    is_offline_transition_confirmed,
 )
 
-PLUGIN_VERSION = "1.3.1"
+PLUGIN_VERSION = "1.3.2"
 
 
 def _as_int(value, default: int) -> int:
@@ -80,6 +81,7 @@ class BiliLiveNoticePlugin(Star):
         self.youtube_status_cache: Dict[str, Dict[str, bool]] = {}
         self.yt_error_counts: Dict[str, int] = {}
         self.yt_skip_until: Dict[str, float] = {}
+        self.yt_offline_counts: Dict[str, int] = {}
         self.current_interval = self.check_interval
         self._last_rate_limited = False
         self._init_lock = asyncio.Lock()
@@ -656,13 +658,10 @@ class BiliLiveNoticePlugin(Star):
         live_info: Dict,
         origin: str,
         monitor_info: Dict,
-        is_live: bool,
     ):
-        """发送 YouTube 开播 / 关播通知"""
+        """发送 YouTube 开播通知"""
         try:
             if not self.enable_notifications:
-                return
-            if not is_live and not self.enable_end_notifications:
                 return
 
             uname = (
@@ -671,21 +670,21 @@ class BiliLiveNoticePlugin(Star):
                 or monitor_info.get("name")
                 or key
             )
-            title = live_info.get("title", "") if is_live else ""
+            title = live_info.get("title", "")
             url = (
                 live_info.get("url", "")
                 or channel_info.get("url", "")
                 or monitor_info.get("url", "")
             )
-            thumbnail = live_info.get("thumbnail", "") if is_live else ""
+            thumbnail = live_info.get("thumbnail", "")
             at_all = monitor_info.get("at_all", False)
 
-            template = self._get_yt_template(is_live=is_live)
+            template = self._get_yt_template(is_live=True)
             message_chain = self._build_yt_message_chain(
                 template, uname, title, url, thumbnail, at_all
             )
             await self.context.send_message(origin, message_chain)
-            logger.info(f"YouTube {'开播' if is_live else '关播'}通知已发送: {uname}")
+            logger.info(f"YouTube 开播通知已发送: {uname}")
         except Exception as e:
             logger.error(f"发送YouTube通知失败: {e}")
 
@@ -754,6 +753,32 @@ class BiliLiveNoticePlugin(Star):
 
                 status_map = await self._check_youtube_channels(list(to_check.values()))
                 cache_changed = False
+                offline_confirmed: Dict[str, bool] = {}
+
+                for key, live_info in status_map.items():
+                    if live_info is None:
+                        self.yt_offline_counts.pop(key, None)
+                        continue
+
+                    if live_info.get("is_live"):
+                        self.yt_offline_counts.pop(key, None)
+                        offline_confirmed[key] = True
+                        continue
+
+                    was_live = any(
+                        cache.get(key) is True
+                        for cache in self.youtube_status_cache.values()
+                    )
+                    if not was_live:
+                        self.yt_offline_counts.pop(key, None)
+                        offline_confirmed[key] = True
+                        continue
+
+                    offline_count = self.yt_offline_counts.get(key, 0) + 1
+                    self.yt_offline_counts[key] = offline_count
+                    offline_confirmed[key] = is_offline_transition_confirmed(
+                        was_live, offline_count
+                    )
 
                 for origin, origin_channels in dict(self.youtube_monitors).items():
                     if origin not in self.youtube_status_cache:
@@ -776,22 +801,23 @@ class BiliLiveNoticePlugin(Star):
                         self.yt_skip_until.pop(key, None)
 
                         is_live = bool(live_info.get("is_live"))
+                        if not is_live and not offline_confirmed.get(key, False):
+                            continue
+
                         previous = self.youtube_status_cache[origin].get(key)
                         channel_info = dict(channels.get(key, {}))
                         channel_info.update(to_check.get(key, {}))
 
                         if is_live and previous is not True:
                             await self.send_youtube_notification(
-                                key, channel_info, live_info, origin, monitor_info, True
-                            )
-                        elif previous is True and not is_live:
-                            await self.send_youtube_notification(
-                                key, channel_info, live_info, origin, monitor_info, False
+                                key, channel_info, live_info, origin, monitor_info
                             )
 
                         self.youtube_status_cache[origin][key] = is_live
                         if is_live != previous:
                             cache_changed = True
+                        if not is_live:
+                            self.yt_offline_counts.pop(key, None)
 
                 if cache_changed:
                     await self.save_config()
@@ -1447,7 +1473,7 @@ class BiliLiveNoticePlugin(Star):
         try:
             self.enable_notifications = True
             await self.save_config()
-            yield event.plain_result("✅ 已开启开播与关播通知")
+            yield event.plain_result("✅ 已开启开播通知与B站关播通知")
         except Exception as e:
             logger.error(f"开启通知失败: {e}")
             yield event.plain_result("❌ 开启通知失败")
@@ -1467,7 +1493,7 @@ class BiliLiveNoticePlugin(Star):
         try:
             self.enable_end_notifications = True
             await self.save_config()
-            yield event.plain_result("✅ 已开启关播通知")
+            yield event.plain_result("✅ 已开启B站关播通知")
         except Exception as e:
             logger.error(f"开启关播通知失败: {e}")
             yield event.plain_result("❌ 开启关播通知失败")
@@ -1477,7 +1503,7 @@ class BiliLiveNoticePlugin(Star):
         try:
             self.enable_end_notifications = False
             await self.save_config()
-            yield event.plain_result("✅ 已关闭关播通知")
+            yield event.plain_result("✅ 已关闭B站关播通知")
         except Exception as e:
             logger.error(f"关闭关播通知失败: {e}")
             yield event.plain_result("❌ 关闭关播通知失败")

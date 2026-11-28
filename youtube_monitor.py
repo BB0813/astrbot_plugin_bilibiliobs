@@ -37,6 +37,17 @@ _CHANNEL_ID_RE2 = re.compile(r'"channelId":"(UC[\w-]{22})"')
 _OG_TITLE_RE = re.compile(r'<meta property="og:title" content="([^"]*)"')
 _OG_IMAGE_RE = re.compile(r'<meta property="og:image" content="([^"]*)"')
 _VIDEO_ID_RE = re.compile(r'"videoId":"([\w-]{11})"')
+YOUTUBE_OFFLINE_CONFIRMATIONS = 2
+
+
+def is_offline_transition_confirmed(
+    was_live: bool, consecutive_offline_checks: int
+) -> bool:
+    """Require repeated offline results before resetting a live channel's cached state."""
+    return (
+        not was_live
+        or consecutive_offline_checks >= YOUTUBE_OFFLINE_CONFIRMATIONS
+    )
 
 
 def parse_channel_query(query: str) -> Optional[Dict[str, str]]:

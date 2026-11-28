@@ -10,7 +10,7 @@
 - 📢 **@全体成员**: 添加监控时可启用开播@全体成员
 - 👥 **会话隔离**: 每个群/会话独立管理订阅，互不影响
 - 📦 **批量操作**: 支持批量添加/移除多个UP主
-- 🔔 **关播通知**: 支持UP主结束直播时的通知（可选）
+- 🔔 **关播通知**: 支持 B 站 UP 主结束直播通知（可选）
 - 📝 **自定义模板**: 支持自定义开播/关播通知文字内容
 - 🍪 **Cookie支持**: 可配置B站Cookie获得更高API限额
 - 🎬 **YouTube 监控**: 支持按频道订阅 YouTube 直播（v1.3.0+，可选用官方 API 或页面解析）
@@ -85,10 +85,10 @@ pip install -r requirements.txt
 
 #### 8-11. 通知开关
 ```
-/开启通知          # 开启所有通知（开播与关播）
+/开启通知          # 开启开播通知与 B 站关播通知
 /关闭通知          # 关闭所有通知
-/开启关播通知      # 仅开启关播通知
-/关闭关播通知      # 仅关闭关播通知
+/开启关播通知      # 仅开启 B 站关播通知
+/关闭关播通知      # 仅关闭 B 站关播通知
 ```
 
 #### 12. Cookie续期（v1.2.0+）
@@ -147,7 +147,7 @@ YouTube 与 B站订阅互相独立，但共用 `max_monitors` 上限和通知开
 | `check_interval` | int | 60 | 监控检查间隔（秒） |
 | `max_monitors` | int | 50 | 每个会话最大监控UP主数量 |
 | `enable_notifications` | bool | true | 是否启用开播通知 |
-| `enable_end_notifications` | bool | true | 是否启用关播通知 |
+| `enable_end_notifications` | bool | true | 是否启用 B 站关播通知（YouTube 不发送关播通知） |
 | `bilibili_cookie` | string | "" | B站Cookie（可选，提高API限额） |
 | `live_notify_template` | string | (见默认) | 开播通知模板 |
 | `end_notify_template` | string | (见默认) | 关播通知模板 |
@@ -156,7 +156,6 @@ YouTube 与 B站订阅互相独立，但共用 `max_monitors` 上限和通知开
 | `youtube_api_key` | string | "" | YouTube Data API Key（可选，仅用于 `/检查youtube` 手动检查；自动监控不调用 Data API） |
 | `youtube_proxy` | string | "" | 访问 YouTube 的代理，如 `http://127.0.0.1:7890` |
 | `youtube_live_notify_template` | string | (见默认) | YouTube 开播通知模板 |
-| `youtube_end_notify_template` | string | (见默认) | YouTube 关播通知模板 |
 
 #### 通知模板占位符
 
@@ -166,7 +165,9 @@ YouTube 与 B站订阅互相独立，但共用 `max_monitors` 上限和通知开
 
 封面图会自动附带，无需在模板中手动添加。
 
-YouTube 模板使用 `{uname}`、`{title}`、`{url}` 占位符，缩略图会自动附带。
+YouTube 目前只发送开播通知，不发送关播通知；开播模板支持 `{uname}`、`{title}`、`{url}` 占位符，缩略图会自动附带。为兼容旧配置，`youtube_end_notify_template` 暂时保留但不再使用。
+
+YouTube 频道从直播中变为未开播需连续两次检测确认，避免页面状态短暂抖动后再次发送重复开播通知。
 
 ### Docker部署说明
 
